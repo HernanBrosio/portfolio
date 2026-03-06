@@ -1,73 +1,72 @@
 /*
- * Distribuidor y sistema de envíos
+ * Distribuidor — gestiona pedidos, aplica promociones y calcula comisiones.
+ * Los métodos de negocio retornan datos; la presentación queda en Main.
  */
+
+// Resultado de procesar un pedido al concretarlo
+data class ResultadoPedido(
+    val pedido: Pedido,
+    val precioFinal: Double,
+    val cancelado: Boolean
+)
 
 class Distribuidor(val nombre: String, val comisionPorcentual: Double) {
 
-    // Promoción vigente (puede ser null = sin promoción)
+    // Promoción vigente (null = sin promoción)
     var promocion: Promocion? = null
 
-    // Cola de pedidos pendientes (FIFO — ArrayDeque como cola)
     private val pedidosPendientes: ArrayDeque<Pedido> = ArrayDeque()
-    private val pedidosEntregados: MutableList<Pedido> = mutableListOf()
+    private val pedidosEntregados: MutableList<Pedido>  = mutableListOf()
 
     fun agregarPedido(pedido: Pedido) {
         pedidosPendientes.addLast(pedido)
     }
 
-    // Precio de un pedido aplicando promoción y comisión del distribuidor
+    fun cantidadPendientes() = pedidosPendientes.size
+    fun cantidadEntregados() = pedidosEntregados.size
+
+    // Precio final de un pedido: descuento de la promoción + comisión del distribuidor
     fun precioDePedido(pedido: Pedido): Double {
         val aplicaDescuento = promocion?.aplicaDescuento(pedido) ?: false
-        val precioConDesc   = pedido.precioConDescuento(aplicaDescuento)
-        return precioConDesc * (1 + comisionPorcentual / 100.0)
+        return pedido.precioConDescuento(aplicaDescuento) * (1 + comisionPorcentual / 100.0)
     }
 
-    // Concreta todos los pedidos pendientes en orden de llegada
-    fun concretarPedidos() {
+    // Procesa todos los pedidos pendientes en orden de llegada (FIFO).
+    // Retorna la lista de resultados para que el caller decida cómo mostrarlos.
+    fun concretarPedidos(): List<ResultadoPedido> {
+        val resultados = mutableListOf<ResultadoPedido>()
         while (pedidosPendientes.isNotEmpty()) {
             val pedido = pedidosPendientes.removeFirst()
             if (!pedido.estaCancelado()) {
                 pedidosEntregados.add(pedido)
-                println("  Entregado: $pedido | Total cobrado: $${"%.2f".format(precioDePedido(pedido))}")
+                resultados += ResultadoPedido(pedido, precioDePedido(pedido), cancelado = false)
             } else {
-                println("  Saltado (cancelado): $pedido")
+                resultados += ResultadoPedido(pedido, 0.0, cancelado = true)
             }
         }
+        return resultados
     }
 
-    // Total cobrado = suma de los precios de todos los pedidos entregados
+    // Total acumulado de todos los pedidos entregados
     fun totalCobrado(): Double = pedidosEntregados.sumOf { precioDePedido(it) }
 
-    // Cantidad de lotes pendientes de una cerveza específica
+    // Lotes activos (no cancelados) de una cerveza específica
     fun lotesPendientesDe(cerveza: Cerveza): Int =
         pedidosPendientes
             .filter { !it.estaCancelado() && it.cerveza == cerveza }
             .sumOf { it.cantidadLotes }
 
-    // Cancela todos los pedidos pendientes cuyo IBU supere el límite
-    fun cancelarPorIBU(ibuMaximo: Double) {
-        pedidosPendientes
-            .filter { it.ibuMaximo() > ibuMaximo }
-            .forEach {
-                it.cancelar()
-                println("  Cancelado por IBU (${it.ibuMaximo()} > $ibuMaximo): $it")
-            }
+    // Cancela pedidos cuyo IBU supere el límite. Retorna la lista de cancelados.
+    fun cancelarPorIBU(ibuMaximo: Double): List<Pedido> {
+        val aFiltrar = pedidosPendientes.filter { it.ibuMaximo() > ibuMaximo }
+        aFiltrar.forEach { it.cancelar() }
+        return aFiltrar
     }
 
-    // BUGFIX: javaClass.simpleName mostraba el nombre técnico de la clase ("PromoPorCantidad").
-    // Ahora se muestra una descripción legible.
-    private fun descripcionPromocion(): String = when (val p = promocion) {
+    fun descripcionPromocion(): String = when (val p = promocion) {
         null                -> "Sin promocion"
         is PromoPorCantidad -> "Por cantidad (min. ${p.minLotes} lotes)"
         is PromoPorCercania -> "Por cercania (< 1 km)"
         else                -> p::class.simpleName ?: "Desconocida"
-    }
-
-    fun resumen() {
-        println("Distribuidor : $nombre")
-        println("  Comision   : $comisionPorcentual%")
-        println("  Promocion  : ${descripcionPromocion()}")
-        println("  Pendientes : ${pedidosPendientes.size} | Entregados: ${pedidosEntregados.size}")
-        println("  Total cobrado: $${"%.2f".format(totalCobrado())}")
     }
 }

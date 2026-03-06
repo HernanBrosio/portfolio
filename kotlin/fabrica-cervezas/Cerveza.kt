@@ -1,24 +1,25 @@
 /*
  * Jerarquía de cervezas
- * Cada tipo define su propio costo de elaboración e IBU
+ * Cada tipo define su costo de elaboración, IBU y descuento propio.
  */
 
-// Tipo de levadura para Clásica
 enum class TipoLevadura { FERMENTACION_BAJA, FERMENTACION_ALTA }
 
-const val LIMITE_ABV_ALTO = 8.0  // umbral de alto contenido alcohólico
+private const val LIMITE_ABV_ALTO = 8.0
 
 abstract class Cerveza(val nombre: String, val lupulo: Lupulo, val grAzucar: Double) {
 
-    // Costo total = lúpulo + elaboración
     fun costoTotal(): Double = lupulo.costo + costoElaboracion()
 
-    // Cada subclase define su fórmula de elaboración
     abstract fun costoElaboracion(): Double
 
-    // IBU base: gramos de azúcar * amargor del lúpulo / 2
     open fun ibu(): Double = grAzucar * lupulo.coeficienteAmargor / 2.0
 
+    // Descuento propio de la cerveza al calcular el precio del pedido.
+    // Por defecto 0%; cada subclase puede sobreescribir.
+    open fun descuentoPropio(): Double = 0.0
+
+    abstract fun tipo(): String
     abstract fun descripcion(): String
 }
 
@@ -31,12 +32,22 @@ class CervezaClasica(
 ) : Cerveza(nombre, lupulo, grAzucar) {
 
     override fun costoElaboracion(): Double = when (levadura) {
-        TipoLevadura.FERMENTACION_BAJA  -> 300.0
-        TipoLevadura.FERMENTACION_ALTA  -> lupulo.costo * 0.10
+        TipoLevadura.FERMENTACION_BAJA -> 300.0
+        TipoLevadura.FERMENTACION_ALTA -> lupulo.costo * 0.10
     }
 
-    override fun descripcion() =
-        "Clásica '$nombre' | Lúpulo: ${lupulo.nombre} | Levadura: $levadura | Costo: $${costoTotal()}"
+    override fun descuentoPropio() = 0.05   // 5% fijo para todas las clásicas
+
+    override fun tipo() = "Clasica"
+
+    override fun descripcion() = buildString {
+        append("Clasica  | $nombre")
+        append(" | Lupulo: ${lupulo.nombre}")
+        append(" | Levadura: ${if (levadura == TipoLevadura.FERMENTACION_ALTA) "Alta" else "Baja"}")
+        append(" | IBU: ${"%.1f".format(ibu())}")
+        append(" | Costo: $${"%.2f".format(costoTotal())}")
+        append(" | Descuento: ${(descuentoPropio() * 100).toInt()}%")
+    }
 }
 
 // ── Cerveza Lager ────────────────────────────────────────────────────────────
@@ -49,11 +60,20 @@ class CervezaLager(
 
     override fun costoElaboracion(): Double = grAditivos * 50.0
 
-    // El descuento de Lager depende de los aditivos: 2% por gramo, máx 10%
     fun porcentajeDescuento(): Double = minOf(grAditivos * 2.0, 10.0)
 
-    override fun descripcion() =
-        "Lager '$nombre' | Lúpulo: ${lupulo.nombre} | Aditivos: ${grAditivos}g | Costo: $${costoTotal()}"
+    override fun descuentoPropio() = porcentajeDescuento() / 100.0
+
+    override fun tipo() = "Lager"
+
+    override fun descripcion() = buildString {
+        append("Lager    | $nombre")
+        append(" | Lupulo: ${lupulo.nombre}")
+        append(" | Aditivos: ${grAditivos}g")
+        append(" | IBU: ${"%.1f".format(ibu())}")
+        append(" | Costo: $${"%.2f".format(costoTotal())}")
+        append(" | Descuento: ${"%.0f".format(porcentajeDescuento())}%")
+    }
 }
 
 // ── Cerveza Porter ───────────────────────────────────────────────────────────
@@ -61,14 +81,15 @@ class CervezaPorter(
     nombre: String,
     lupulo: Lupulo,
     grAzucar: Double,
-    val abv: Double   // Alcohol By Volume en porcentaje
+    val abv: Double     // Alcohol By Volume en porcentaje
 ) : Cerveza(nombre, lupulo, grAzucar) {
 
     fun esAltoContenidoAlcoholico(): Boolean = abv > LIMITE_ABV_ALTO
 
     override fun costoElaboracion(): Double = if (esAltoContenidoAlcoholico()) 450.0 else 15.0
 
-    // IBU de Porter tiene fórmula especial según el ABV
+    // Porter sin descuento (hereda 0.0 de la clase base)
+
     override fun ibu(): Double {
         val base = grAzucar * lupulo.coeficienteAmargor / 2.0
         return if (esAltoContenidoAlcoholico())
@@ -77,6 +98,14 @@ class CervezaPorter(
             base * 0.97
     }
 
-    override fun descripcion() =
-        "Porter '$nombre' | Lúpulo: ${lupulo.nombre} | ABV: $abv% | Costo: $${costoTotal()}"
+    override fun tipo() = "Porter"
+
+    override fun descripcion() = buildString {
+        append("Porter   | $nombre")
+        append(" | Lupulo: ${lupulo.nombre}")
+        append(" | ABV: $abv%${if (esAltoContenidoAlcoholico()) " (alto)" else ""}")
+        append(" | IBU: ${"%.1f".format(ibu())}")
+        append(" | Costo: $${"%.2f".format(costoTotal())}")
+        append(" | Descuento: 0%")
+    }
 }

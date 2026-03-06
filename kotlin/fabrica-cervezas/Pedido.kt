@@ -1,30 +1,26 @@
 /*
- * Pedidos — simples y compuestos
- * Patrón Composite: PedidoSimple y PedidoCompuesto comparten la misma interfaz
+ * Pedidos — Patrón Composite
+ * PedidoSimple y PedidoCompuesto comparten la interfaz Pedido,
+ * lo que permite tratarlos de forma uniforme.
  */
 
-// Interfaz común para pedidos simples y compuestos (patrón Composite)
 interface Pedido {
-    val cerveza: Cerveza          // cerveza representativa del pedido
-    val cantidadLotes: Int        // total de lotes del pedido
-    val distanciaKm: Double       // distancia de envío
+    val cerveza: Cerveza
+    val cantidadLotes: Int
+    val distanciaKm: Double
 
-    // Precio antes de aplicar descuento del distribuidor
     fun precioBase(): Double
-
-    // Aplica el descuento propio de la cerveza si corresponde
     fun precioConDescuento(aplicarDescuento: Boolean): Double
-
-    // IBU máximo entre los subpedidos (o el propio si es simple)
     fun ibuMaximo(): Double
 
-    // Cancela el pedido (lo marca como cancelado)
     fun cancelar()
     fun estaCancelado(): Boolean
+
+    // Descripción legible para mostrar en pantalla
+    fun resumen(): String
 }
 
-// Precio de un lote = cantidad de cervezas por lote * costo de la cerveza
-// Por convención de la fábrica: 24 unidades por lote
+// 24 unidades por lote (convención de la fábrica)
 private const val UNIDADES_POR_LOTE = 24
 
 // ── Pedido Simple ────────────────────────────────────────────────────────────
@@ -36,66 +32,56 @@ class PedidoSimple(
 
     private var cancelado = false
 
-    // Precio de un lote
     private fun precioPorLote() = UNIDADES_POR_LOTE * cerveza.costoTotal()
 
-    override fun precioBase(): Double = cantidadLotes * precioPorLote()
+    override fun precioBase() = cantidadLotes * precioPorLote()
 
     override fun precioConDescuento(aplicarDescuento: Boolean): Double {
         val precio = precioBase()
-        if (!aplicarDescuento) return precio
-
-        val descuento = when (cerveza) {
-            is CervezaClasica -> 0.05                          // 5% fijo
-            is CervezaLager   -> (cerveza as CervezaLager).porcentajeDescuento() / 100.0
-            is CervezaPorter  -> 0.0                           // Porter sin descuento
-            else              -> 0.0
-        }
-        return precio * (1 - descuento)
+        // El descuento lo conoce la propia cerveza (polimorfismo)
+        return if (aplicarDescuento) precio * (1 - cerveza.descuentoPropio()) else precio
     }
 
-    override fun ibuMaximo(): Double = cerveza.ibu()
+    override fun ibuMaximo() = cerveza.ibu()
 
     override fun cancelar() { cancelado = true }
     override fun estaCancelado() = cancelado
 
-    override fun toString() =
-        "PedidoSimple[${cerveza.nombre} x${cantidadLotes} lotes, ${distanciaKm}km]"
+    override fun resumen() =
+        "${cerveza.nombre} x$cantidadLotes lotes | ${distanciaKm}km | " +
+        "Base: $${"%.2f".format(precioBase())} | ${if (cancelado) "CANCELADO" else "pendiente"}"
 }
 
 // ── Pedido Compuesto ─────────────────────────────────────────────────────────
-// Agrupa varios subpedidos (que pueden ser simples u otros compuestos)
+// Agrupa varios subpedidos (simples u otros compuestos).
 class PedidoCompuesto(private val subPedidos: List<Pedido>) : Pedido {
 
     init {
         require(subPedidos.isNotEmpty()) { "Un pedido compuesto necesita al menos un subpedido." }
     }
 
-    // La cerveza representativa es la del primer subpedido
+    // Cerveza representativa = la del primer subpedido
     override val cerveza: Cerveza get() = subPedidos.first().cerveza
 
-    // Cantidad total = suma de lotes de todos los subpedidos
+    // Suma de todos los lotes
     override val cantidadLotes: Int get() = subPedidos.sumOf { it.cantidadLotes }
 
-    // Distancia = la máxima entre todos los subpedidos
+    // Distancia máxima entre todos los subpedidos
     override val distanciaKm: Double get() = subPedidos.maxOf { it.distanciaKm }
 
-    // Precio base = suma de los precios base individuales
-    override fun precioBase(): Double = subPedidos.sumOf { it.precioBase() }
+    override fun precioBase() = subPedidos.sumOf { it.precioBase() }
 
-    // El precio final del compuesto es la suma de los precios con descuento propios
-    // de cada subpedido, IF la promoción del distribuidor aplica al conjunto.
-    override fun precioConDescuento(aplicarDescuento: Boolean): Double =
+    override fun precioConDescuento(aplicarDescuento: Boolean) =
         subPedidos.sumOf { it.precioConDescuento(aplicarDescuento) }
 
-    // IBU máximo entre todos los subpedidos (recursivo si hay compuestos anidados)
-    override fun ibuMaximo(): Double = subPedidos.maxOf { it.ibuMaximo() }
+    override fun ibuMaximo() = subPedidos.maxOf { it.ibuMaximo() }
 
-    // Cancelar el compuesto cancela todos los subpedidos
-    override fun cancelar() { subPedidos.forEach { it.cancelar() } }
+    // Cancelar el compuesto cancela recursivamente todos sus subpedidos
+    override fun cancelar() = subPedidos.forEach { it.cancelar() }
 
-    override fun estaCancelado(): Boolean = subPedidos.all { it.estaCancelado() }
+    override fun estaCancelado() = subPedidos.all { it.estaCancelado() }
 
-    override fun toString() =
-        "PedidoCompuesto[${subPedidos.size} subpedidos, ${cantidadLotes} lotes totales]"
+    override fun resumen() =
+        "Compuesto [${subPedidos.size} subpedidos | $cantidadLotes lotes | " +
+        "dist. max: ${distanciaKm}km | IBU max: ${"%.1f".format(ibuMaximo())}]"
 }
